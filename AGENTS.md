@@ -6,6 +6,7 @@
 this order, and fix what fails instead of committing around it:
 
 ```bash
+.github/scripts/client-version.sh                # clientVersion must be valid semver
 golangci-lint run ./...                          # pinned to v2.13.2 in CI
 test -z "$(gofmt -l .)"                          # formatting; `gofmt -w .` to fix
 go vet ./...
