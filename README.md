@@ -1,5 +1,8 @@
 # Nexus Inbound HTTP Connector
 
+> [!WARNING]
+> This project is experimental. The API is subject to change without notice.
+
 An experimental Go library that exposes Temporal Standalone Nexus Operations
 through an embeddable `http.Handler`. Applications supply Temporal Go SDK
 client options, wrap the handler in their own authentication and authorization
