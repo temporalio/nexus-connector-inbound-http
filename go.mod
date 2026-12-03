@@ -1,4 +1,4 @@
-module github.com/temporalio/nexus-inbound-http-connector
+module github.com/temporalio/nexus-connector-inbound-http
 
 go 1.26.0
 

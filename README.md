@@ -22,7 +22,7 @@ that connection, so close it when the process shuts down.
 ## Installation
 
 ```bash
-go get github.com/temporalio/nexus-inbound-http-connector
+go get github.com/temporalio/nexus-connector-inbound-http
 ```
 
 ## Usage
@@ -36,7 +36,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	nexushttp "github.com/temporalio/nexus-inbound-http-connector"
+	nexushttp "github.com/temporalio/nexus-connector-inbound-http"
 )
 
 func main() {

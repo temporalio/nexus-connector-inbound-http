@@ -29,7 +29,7 @@ const (
 	// clientName and clientVersion identify the connector to Temporal in place
 	// of the Go SDK's "temporal-go" identity, which the SDK only attaches to
 	// its own high-level calls and never to the WorkflowService stub.
-	clientName    = "temporal-nexus-inbound-http-connector"
+	clientName    = "temporal-nexus-connector-inbound-http"
 	clientVersion = "0.1.0"
 
 	clientNameHeader    = "client-name"
