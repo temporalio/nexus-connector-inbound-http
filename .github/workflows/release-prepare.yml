@@ -1,0 +1,61 @@
+name: Prepare release
+
+# Creates a draft GitHub release for the version in connector.go at the chosen
+# branch or commit. The draft creates no tag; the tag appears only when
+# "Publish release" publishes it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit SHA to release
+        type: string
+        default: main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Resolve commit and version
+        id: release
+        run: |
+          version=$(.github/scripts/client-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          tag="v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists. Bump clientVersion in connector.go first."
+            exit 1
+          fi
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$tag\") | .id")
+          if [ -n "$existing" ]; then
+            echo "::error::A release or draft for $tag already exists. Publish or delete it first."
+            exit 1
+          fi
+          prerelease=()
+          if [[ $VERSION == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "$tag" --draft --title "$tag" --generate-notes \
+            --target "$SHA" "${prerelease[@]}"
+          echo "Created draft release $tag at $SHA." >> "$GITHUB_STEP_SUMMARY"
