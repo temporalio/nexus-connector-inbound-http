@@ -34,7 +34,7 @@ jobs:
           echo "::error::Release $TAG was published by hand. Use the Publish release workflow (see CONTRIBUTING.md)."
           exit 1
 
-      - name: Verify tag matches clientVersion, main, and a published release
+      - name: Verify tag matches clientVersion, a release branch, and a published release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -45,8 +45,15 @@ jobs:
             echo "::error::Tag $TAG does not match clientVersion $version. Delete the tag and use the release workflows (see CONTRIBUTING.md)."
             exit 1
           fi
-          if ! git merge-base --is-ancestor HEAD origin/main; then
-            echo "::error::Tag $TAG is not on main. Delete the tag and use the release workflows (see CONTRIBUTING.md)."
+          on_branch=false
+          for branch in origin/main $(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/release/*'); do
+            if git merge-base --is-ancestor HEAD "$branch"; then
+              on_branch=true
+              break
+            fi
+          done
+          if [ "$on_branch" != "true" ]; then
+            echo "::error::Tag $TAG is not on main or a release/* branch. Delete the tag and use the release workflows (see CONTRIBUTING.md)."
             exit 1
           fi
           draft=$(gh release view "$TAG" --json isDraft --jq .isDraft || echo true)

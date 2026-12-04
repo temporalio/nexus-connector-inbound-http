@@ -16,7 +16,10 @@ elif [ "$count" -gt 1 ]; then
   exit 1
 fi
 
-if ! [[ $matches =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+number='(0|[1-9][0-9]*)'
+identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+version_pattern="^$number\\.$number\\.$number(-$identifier(\\.$identifier)*)?$"
+if ! [[ $matches =~ $version_pattern ]]; then
   echo "clientVersion \"$matches\" is not a semantic version like 1.2.3" >&2
   exit 1
 fi

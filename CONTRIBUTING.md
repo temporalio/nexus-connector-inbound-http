@@ -34,7 +34,7 @@ workflows pushes a `v*` tag or publishes a release. It fails if any of these
 hold:
 
 - The tag does not match `clientVersion`.
-- The tag is not on `main`.
+- The tag is not on `main` or a `release/*` maintenance branch.
 - The tag has no published release.
 - Someone published the release by hand.
 
