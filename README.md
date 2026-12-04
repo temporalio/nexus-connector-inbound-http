@@ -74,6 +74,8 @@ The handler exposes:
 | `POST` | `/operations/{id}/cancel` | Request cancellation |
 | `POST` | `/operations/{id}/terminate` | Terminate an operation |
 
+The full HTTP API is described in [`openapi.yaml`](openapi.yaml).
+
 `runId` selects a specific run on describe, poll, cancel, and terminate routes.
 Omitting it targets the latest run. Describe also accepts `includeInput`,
 `includeOutcome`, and the base64-encoded `longPollToken` from a prior response.

@@ -1,0 +1,556 @@
+openapi: 3.1.0
+info:
+  title: Nexus Inbound HTTP Connector
+  version: 0.1.0
+  description: |
+    HTTP API for Temporal Standalone Nexus Operations, served by the
+    `nexushttp.Handler`. This project is experimental and the API is subject to
+    change without notice.
+
+    Request and response bodies use Temporal's protobuf JSON encoding (the one
+    behind Temporal's grpc-gateway HTTP API): protobuf JSON field names,
+    durations as strings such as `"3600s"`, `bytes` fields as base64, enums as
+    camel-case or canonical names, and unknown request fields rejected. The
+    schemas below describe the messages in `go.temporal.io/api`
+    (`temporal.api.workflowservice.v1`) and leave deeply nested Temporal
+    messages as open objects; see the Temporal API protos for their full shape.
+
+    Authentication, authorization, rate limiting, and TLS are not provided by
+    the connector. The host application owns them. Every request runs against
+    the single namespace the connector is configured with, so `namespace` must
+    never be sent.
+
+    Request bodies are limited to 4 MiB by default (configurable).
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: Operations
+paths:
+  /operations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/OperationId'
+    post:
+      tags: [Operations]
+      operationId: startOperation
+      summary: Start an operation
+      description: |
+        Always returns `201 Created`. `started` in the response is `false` when
+        an existing operation was reused. `operationId` and the namespace come
+        from the route and connector configuration; a `requestId` body field is
+        ignored in favor of the `Request-Id` header. `identity` falls back to
+        the connector's configured client identity.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/NoPayloadShorthand'
+        - $ref: '#/components/parameters/Pretty'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartNexusOperationExecutionRequest'
+            example:
+              endpoint: myEndpoint
+              service: myService
+              operation: myOperation
+              input: {hello: world}
+              scheduleToCloseTimeout: 3600s
+      responses:
+        '201':
+          description: Operation started or an existing one reused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartNexusOperationExecutionResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    get:
+      tags: [Operations]
+      operationId: describeOperation
+      summary: Describe an operation
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - name: includeInput
+          in: query
+          schema: {type: boolean}
+          description: Include the operation input in the response.
+        - name: includeOutcome
+          in: query
+          schema: {type: boolean}
+          description: Include the result or failure of a closed operation.
+        - name: longPollToken
+          in: query
+          schema: {type: string, format: byte}
+          description: |
+            Base64-encoded `longPollToken` from a prior describe response. When
+            set, the call waits until the operation state changes.
+        - $ref: '#/components/parameters/NoPayloadShorthand'
+        - $ref: '#/components/parameters/Pretty'
+      responses:
+        '200':
+          description: The operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DescribeNexusOperationExecutionResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /operations/{id}/poll:
+    parameters:
+      - $ref: '#/components/parameters/OperationId'
+    get:
+      tags: [Operations]
+      operationId: pollOperation
+      summary: Long-poll for completion
+      description: |
+        Waits until the operation reaches `waitStage`. If the operation closed
+        with a failure the response is `424` carrying a Nexus Failure, not the
+        poll response message.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - name: waitStage
+          in: query
+          schema:
+            type: string
+            enum: [Started, Closed]
+            default: Closed
+          description: |
+            Stage to wait for. Canonical enum names such as
+            `NEXUS_OPERATION_WAIT_STAGE_CLOSED` are also accepted.
+        - $ref: '#/components/parameters/NoPayloadShorthand'
+        - $ref: '#/components/parameters/Pretty'
+      responses:
+        '200':
+          description: The operation reached the wait stage without a failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PollNexusOperationExecutionResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/Error'}
+        '424': {$ref: '#/components/responses/OperationFailed'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /operations:
+    get:
+      tags: [Operations]
+      operationId: listOperations
+      summary: List operations
+      description: Returns exactly one page plus its continuation token.
+      parameters:
+        - name: query
+          in: query
+          schema: {type: string}
+          description: Visibility query in Temporal's list filter syntax.
+        - name: pageSize
+          in: query
+          schema: {type: integer, format: int32}
+        - name: nextPageToken
+          in: query
+          schema: {type: string, format: byte}
+          description: Base64-encoded token from a prior list response.
+        - $ref: '#/components/parameters/NoPayloadShorthand'
+        - $ref: '#/components/parameters/Pretty'
+      responses:
+        '200':
+          description: One page of operations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListNexusOperationExecutionsResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /operation-count:
+    get:
+      tags: [Operations]
+      operationId: countOperations
+      summary: Count operations
+      parameters:
+        - name: query
+          in: query
+          schema: {type: string}
+          description: Visibility query in Temporal's list filter syntax.
+        - $ref: '#/components/parameters/NoPayloadShorthand'
+        - $ref: '#/components/parameters/Pretty'
+      responses:
+        '200':
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CountNexusOperationExecutionsResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /operations/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/OperationId'
+    post:
+      tags: [Operations]
+      operationId: cancelOperation
+      summary: Request cancellation of an operation
+      description: Cancellation is eventually consistent, hence `202 Accepted`.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/NoPayloadShorthand'
+        - $ref: '#/components/parameters/Pretty'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestCancelNexusOperationExecutionRequest'
+      responses:
+        '202':
+          description: Cancellation requested.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /operations/{id}/terminate:
+    parameters:
+      - $ref: '#/components/parameters/OperationId'
+    post:
+      tags: [Operations]
+      operationId: terminateOperation
+      summary: Terminate an operation
+      description: Termination takes effect immediately.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/NoPayloadShorthand'
+        - $ref: '#/components/parameters/Pretty'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TerminateNexusOperationExecutionRequest'
+      responses:
+        '200':
+          description: Operation terminated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/InternalError'}
+components:
+  parameters:
+    OperationId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: Operation ID, unique among operations in the connector namespace.
+    RunId:
+      name: runId
+      in: query
+      schema: {type: string}
+      description: Target a specific run. Omit to target the latest run. On cancel and terminate, a body `runId` takes precedence.
+    RequestId:
+      name: Request-Id
+      in: header
+      schema: {type: string}
+      description: |
+        Temporal request ID, used as an idempotency token. Generated when
+        omitted. Clients retrying start, cancel, or terminate should reuse it.
+        Any `requestId` in the body is ignored.
+    NoPayloadShorthand:
+      name: noPayloadShorthand
+      in: query
+      allowEmptyValue: true
+      schema: {type: boolean}
+      description: |
+        Presence of this parameter (any value, including empty) disables payload
+        shorthand, so payloads use canonical protobuf JSON
+        (`{"metadata": ..., "data": ...}`) instead of plain JSON values.
+    Pretty:
+      name: pretty
+      in: query
+      allowEmptyValue: true
+      schema: {type: boolean}
+      description: Presence of this parameter (any value) indents success responses.
+  responses:
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Error:
+      description: |
+        Error returned by Temporal, with the gRPC status message and the HTTP
+        status grpc-gateway maps its code to (for example 403 when the
+        endpoint does not allow the connector namespace, 404 not found, 409
+        conflict).
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    InternalError:
+      description: |
+        Internal error. The detail is logged server-side and only a generated
+        ID is returned: `internal error (ID: ...)`.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    OperationFailed:
+      description: |
+        The operation closed with a failure (failed, canceled, terminated, or
+        timed out). The body is a Nexus Failure preserving the Temporal failure
+        type, details, stack trace, and cause chain.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/NexusFailure'}
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string}
+      description: A subset of the Nexus Failure envelope.
+    NexusFailure:
+      type: object
+      properties:
+        message: {type: string}
+        stackTrace: {type: string}
+        metadata:
+          type: object
+          additionalProperties: {type: string}
+          description: |
+            `type` is `temporal.api.failure.v1.Failure` for Temporal failures
+            or `nexus.HandlerError` for Nexus handler failures.
+        details:
+          description: Structured JSON; decode according to `metadata.type`.
+        cause: {$ref: '#/components/schemas/NexusFailure'}
+    EmptyResponse:
+      type: object
+      additionalProperties: false
+    Payload:
+      description: |
+        With payload shorthand (default) any JSON value is read and written as
+        a `json/plain` payload; `null` is a `binary/null` payload. Canonical
+        protobuf JSON payloads (`metadata` + `data`) are also accepted, and
+        required with `?noPayloadShorthand`.
+    Duration:
+      type: string
+      pattern: '^-?[0-9]+(\.[0-9]{1,9})?s$'
+      examples: ['3600s']
+    Timestamp:
+      type: string
+      format: date-time
+    OpenMessage:
+      type: object
+      additionalProperties: true
+      description: Temporal API message; see go.temporal.io/api.
+    Failure:
+      allOf:
+        - $ref: '#/components/schemas/OpenMessage'
+      description: temporal.api.failure.v1.Failure
+    NexusOperationExecutionStatus:
+      type: string
+      enum: [Unspecified, Running, Completed, Failed, Canceled, Terminated, TimedOut]
+      description: Canonical `NEXUS_OPERATION_EXECUTION_STATUS_*` names are also accepted.
+    PendingNexusOperationState:
+      type: string
+      enum: [Unspecified, Scheduled, BackingOff, Started, Blocked]
+    NexusOperationIdReusePolicy:
+      type: string
+      enum: [Unspecified, AllowDuplicate, AllowDuplicateFailedOnly, RejectDuplicate]
+    NexusOperationIdConflictPolicy:
+      type: string
+      enum: [Unspecified, Fail, UseExisting]
+    NexusOperationWaitStage:
+      type: string
+      enum: [Unspecified, Started, Closed]
+    NexusOperationCancellationState:
+      type: string
+      enum: [Unspecified, Scheduled, BackingOff, Succeeded, Failed, TimedOut, Blocked]
+    StartNexusOperationExecutionRequest:
+      type: object
+      required: [endpoint, service, operation]
+      additionalProperties: false
+      properties:
+        identity:
+          type: string
+          description: Defaults to the connector's configured identity.
+        endpoint: {type: string, description: Nexus Endpoint name.}
+        service: {type: string}
+        operation: {type: string}
+        scheduleToCloseTimeout: {$ref: '#/components/schemas/Duration'}
+        scheduleToStartTimeout: {$ref: '#/components/schemas/Duration'}
+        startToCloseTimeout: {$ref: '#/components/schemas/Duration'}
+        input: {$ref: '#/components/schemas/Payload'}
+        idReusePolicy: {$ref: '#/components/schemas/NexusOperationIdReusePolicy'}
+        idConflictPolicy: {$ref: '#/components/schemas/NexusOperationIdConflictPolicy'}
+        onConflictOptions: {$ref: '#/components/schemas/OpenMessage'}
+        searchAttributes: {$ref: '#/components/schemas/OpenMessage'}
+        nexusHeader:
+          type: object
+          additionalProperties: {type: string}
+        userMetadata: {$ref: '#/components/schemas/OpenMessage'}
+        requestId:
+          type: string
+          description: Ignored. Use the `Request-Id` header.
+        operationId:
+          type: string
+          description: Overwritten by the route `{id}`; omit.
+        completionCallbacks:
+          type: array
+          items: {$ref: '#/components/schemas/OpenMessage'}
+          description: Accepted by the parser; not yet blocked by the connector.
+        links:
+          type: array
+          items: {$ref: '#/components/schemas/OpenMessage'}
+          description: Accepted by the parser; not yet blocked by the connector.
+    StartNexusOperationExecutionResponse:
+      type: object
+      properties:
+        runId: {type: string}
+        started:
+          type: boolean
+          description: True if a new operation was started, false if an existing one was reused.
+    NexusOperationExecutionInfo:
+      type: object
+      description: temporal.api.nexus.v1.NexusOperationExecutionInfo
+      properties:
+        operationId: {type: string}
+        runId: {type: string}
+        endpoint: {type: string}
+        service: {type: string}
+        operation: {type: string}
+        status: {$ref: '#/components/schemas/NexusOperationExecutionStatus'}
+        state: {$ref: '#/components/schemas/PendingNexusOperationState'}
+        scheduleToCloseTimeout: {$ref: '#/components/schemas/Duration'}
+        scheduleToStartTimeout: {$ref: '#/components/schemas/Duration'}
+        startToCloseTimeout: {$ref: '#/components/schemas/Duration'}
+        attempt: {type: integer, format: int32}
+        scheduleTime: {$ref: '#/components/schemas/Timestamp'}
+        expirationTime: {$ref: '#/components/schemas/Timestamp'}
+        closeTime: {$ref: '#/components/schemas/Timestamp'}
+        lastAttemptCompleteTime: {$ref: '#/components/schemas/Timestamp'}
+        lastAttemptFailure: {$ref: '#/components/schemas/Failure'}
+        nextAttemptScheduleTime: {$ref: '#/components/schemas/Timestamp'}
+        executionDuration: {$ref: '#/components/schemas/Duration'}
+        cancellationInfo:
+          type: object
+          properties:
+            requestedTime: {$ref: '#/components/schemas/Timestamp'}
+            state: {$ref: '#/components/schemas/NexusOperationCancellationState'}
+            attempt: {type: integer, format: int32}
+            lastAttemptCompleteTime: {$ref: '#/components/schemas/Timestamp'}
+            lastAttemptFailure: {$ref: '#/components/schemas/Failure'}
+            nextAttemptScheduleTime: {$ref: '#/components/schemas/Timestamp'}
+            blockedReason: {type: string}
+            reason: {type: string}
+        blockedReason: {type: string}
+        requestId: {type: string}
+        operationToken: {type: string}
+        stateTransitionCount: {type: string, format: int64}
+        searchAttributes: {$ref: '#/components/schemas/OpenMessage'}
+        nexusHeader:
+          type: object
+          additionalProperties: {type: string}
+        userMetadata: {$ref: '#/components/schemas/OpenMessage'}
+        links:
+          type: array
+          items: {$ref: '#/components/schemas/OpenMessage'}
+        identity: {type: string}
+        stateSizeBytes: {type: string, format: int64}
+    DescribeNexusOperationExecutionResponse:
+      type: object
+      properties:
+        runId: {type: string}
+        info: {$ref: '#/components/schemas/NexusOperationExecutionInfo'}
+        input:
+          $ref: '#/components/schemas/Payload'
+          description: Present when `includeInput` is set.
+        result:
+          $ref: '#/components/schemas/Payload'
+          description: Present for a completed operation when `includeOutcome` is set.
+        failure:
+          $ref: '#/components/schemas/Failure'
+          description: Present for a failed operation when `includeOutcome` is set.
+        longPollToken: {type: string, format: byte}
+        completionCallbacks:
+          type: array
+          items: {$ref: '#/components/schemas/OpenMessage'}
+    PollNexusOperationExecutionResponse:
+      type: object
+      description: |
+        Returned with 200 only when the operation did not close with a failure.
+      properties:
+        runId: {type: string}
+        waitStage: {$ref: '#/components/schemas/NexusOperationWaitStage'}
+        operationToken: {type: string}
+        result: {$ref: '#/components/schemas/Payload'}
+        propagatedNexusSerializationContext:
+          type: object
+          description: |
+            Endpoint, service, and operation the result and failure payloads
+            were serialized for, when the server provides it.
+          properties:
+            endpoint: {type: string}
+            service: {type: string}
+            operation: {type: string}
+    NexusOperationExecutionListInfo:
+      type: object
+      properties:
+        operationId: {type: string}
+        runId: {type: string}
+        endpoint: {type: string}
+        service: {type: string}
+        operation: {type: string}
+        scheduleTime: {$ref: '#/components/schemas/Timestamp'}
+        closeTime: {$ref: '#/components/schemas/Timestamp'}
+        status: {$ref: '#/components/schemas/NexusOperationExecutionStatus'}
+        searchAttributes: {$ref: '#/components/schemas/OpenMessage'}
+        stateTransitionCount: {type: string, format: int64}
+        executionDuration: {$ref: '#/components/schemas/Duration'}
+        stateSizeBytes: {type: string, format: int64}
+    ListNexusOperationExecutionsResponse:
+      type: object
+      properties:
+        operations:
+          type: array
+          items: {$ref: '#/components/schemas/NexusOperationExecutionListInfo'}
+        nextPageToken:
+          type: string
+          format: byte
+          description: Empty when there are no more pages.
+    CountNexusOperationExecutionsResponse:
+      type: object
+      properties:
+        count: {type: string, format: int64}
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              groupValues:
+                type: array
+                items: {$ref: '#/components/schemas/Payload'}
+              count: {type: string, format: int64}
+    RequestCancelNexusOperationExecutionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        runId: {type: string}
+        identity: {type: string}
+        reason: {type: string}
+        operationId: {type: string, description: Overwritten by the route; omit.}
+        requestId: {type: string, description: Ignored. Use the `Request-Id` header.}
+    TerminateNexusOperationExecutionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        runId: {type: string}
+        identity: {type: string}
+        reason: {type: string}
+        operationId: {type: string, description: Overwritten by the route; omit.}
+        requestId: {type: string, description: Ignored. Use the `Request-Id` header.}
