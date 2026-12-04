@@ -20,3 +20,10 @@ development server through the Go SDK test suite, downloading the pinned
 Temporal CLI into the user temp directory on first use.
 
 When `ci.yml` changes, update this list to match.
+
+## Contributing and releasing
+
+Read `CONTRIBUTING.md` for the contribution and release process before doing
+either. Never push a `v*` tag or publish a draft release by hand; the **Prepare
+release** and **Publish release** workflows create the tag and the release. The
+version comes from `clientVersion` in the Go source.
