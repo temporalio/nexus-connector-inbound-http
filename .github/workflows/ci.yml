@@ -44,6 +44,11 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Check generated OpenAPI spec
+        run: |
+          go run ./internal/cmd/openapi
+          git diff --exit-code -- openapi.yaml
+
       - name: Test
         run: go test -race ./...
 

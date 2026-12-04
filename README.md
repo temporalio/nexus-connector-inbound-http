@@ -323,6 +323,17 @@ go test ./...
 go vet ./...
 ```
 
+`openapi.yaml` is generated. Message schemas come from the OpenAPI document
+that `temporalio/api` publishes for the `go.temporal.io/api` version in
+`go.mod`, adjusted for what the connector owns or ignores in
+[`internal/cmd/openapi`](internal/cmd/openapi). Regenerate it from the
+repository root, which needs network access, after changing a route or
+upgrading `go.temporal.io/api`:
+
+```bash
+go run ./internal/cmd/openapi
+```
+
 The integration tests start their own development server, so they need no
 running `temporal` server and no `temporal` binary on `PATH`:
 
