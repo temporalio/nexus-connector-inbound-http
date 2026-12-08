@@ -16,11 +16,11 @@ import (
 	"github.com/stretchr/testify/require"
 	nexuspb "go.temporal.io/api/nexus/v1"
 	"go.temporal.io/api/operatorservice/v1"
-	"go.temporal.io/api/temporalproto"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // devServerCLIVersion is the Temporal CLI release the integration tests run
@@ -119,7 +119,7 @@ func TestIntegrationStartOperation(t *testing.T) {
 	requireStatus(t, http.StatusCreated, response)
 
 	result := &workflowservice.StartNexusOperationExecutionResponse{}
-	err = temporalproto.CustomJSONUnmarshalOptions{Metadata: newRequestQuery(request).payloadMetadata()}.Unmarshal(response.Body.Bytes(), result)
+	err = protojson.Unmarshal(response.Body.Bytes(), result)
 	require.NoError(t, err, "decode start response")
 	require.NotEmpty(t, result.RunId)
 }

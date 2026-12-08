@@ -1,6 +1,6 @@
 name: Prepare release
 
-# Creates a draft GitHub release for the version in connector.go at the chosen
+# Creates a draft GitHub release for the version in handler/handler.go at the chosen
 # branch or commit. The draft creates no tag; the tag appears only when
 # "Publish release" publishes it.
 
@@ -43,7 +43,7 @@ jobs:
         run: |
           tag="v$VERSION"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-            echo "::error::Tag $tag already exists. Bump clientVersion in connector.go first."
+            echo "::error::Tag $tag already exists. Bump ClientVersion in handler/handler.go first."
             exit 1
           fi
           existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \

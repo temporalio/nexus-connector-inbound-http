@@ -10,8 +10,96 @@ import (
 	sdkpb "go.temporal.io/api/sdk/v1"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/converter"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
+
+// codecClient applies the standalone connector's codecs outside the SDK
+// connection, preserving the original interceptor ordering.
+type codecClient struct {
+	workflowservice.WorkflowServiceClient
+	codecs []converter.PayloadCodec
+}
+
+func (h codecClient) StartNexusOperationExecution(
+	ctx context.Context, req *workflowservice.StartNexusOperationExecutionRequest, opts ...grpc.CallOption,
+) (*workflowservice.StartNexusOperationExecutionResponse, error) {
+	serializationContext := nexusSerializationContext(req.GetEndpoint(), req.GetService(), req.GetOperation())
+	if err := h.encodeOutbound(ctx, req, serializationContext); err != nil {
+		return nil, fmt.Errorf("encode request payloads: %w", err)
+	}
+	return h.WorkflowServiceClient.StartNexusOperationExecution(ctx, req, opts...)
+}
+
+func (h codecClient) DescribeNexusOperationExecution(
+	ctx context.Context, req *workflowservice.DescribeNexusOperationExecutionRequest, opts ...grpc.CallOption,
+) (*workflowservice.DescribeNexusOperationExecutionResponse, error) {
+	response, err := h.WorkflowServiceClient.DescribeNexusOperationExecution(ctx, req, opts...)
+	return decodeResponse(ctx, h, response, err, "describe")
+}
+
+func (h codecClient) PollNexusOperationExecution(
+	ctx context.Context, req *workflowservice.PollNexusOperationExecutionRequest, opts ...grpc.CallOption,
+) (*workflowservice.PollNexusOperationExecutionResponse, error) {
+	response, err := h.WorkflowServiceClient.PollNexusOperationExecution(ctx, req, opts...)
+	return decodeResponse(ctx, h, response, err, "poll")
+}
+
+func (h codecClient) ListNexusOperationExecutions(
+	ctx context.Context, req *workflowservice.ListNexusOperationExecutionsRequest, opts ...grpc.CallOption,
+) (*workflowservice.ListNexusOperationExecutionsResponse, error) {
+	response, err := h.WorkflowServiceClient.ListNexusOperationExecutions(ctx, req, opts...)
+	return decodeResponse(ctx, h, response, err, "list")
+}
+
+func (h codecClient) CountNexusOperationExecutions(
+	ctx context.Context, req *workflowservice.CountNexusOperationExecutionsRequest, opts ...grpc.CallOption,
+) (*workflowservice.CountNexusOperationExecutionsResponse, error) {
+	response, err := h.WorkflowServiceClient.CountNexusOperationExecutions(ctx, req, opts...)
+	return decodeResponse(ctx, h, response, err, "count")
+}
+
+func (h codecClient) RequestCancelNexusOperationExecution(
+	ctx context.Context, req *workflowservice.RequestCancelNexusOperationExecutionRequest, opts ...grpc.CallOption,
+) (*workflowservice.RequestCancelNexusOperationExecutionResponse, error) {
+	if err := h.encodeOutbound(ctx, req, nil); err != nil {
+		return nil, fmt.Errorf("encode request payloads: %w", err)
+	}
+	response, err := h.WorkflowServiceClient.RequestCancelNexusOperationExecution(ctx, req, opts...)
+	return decodeResponse(ctx, h, response, err, "cancel")
+}
+
+func (h codecClient) TerminateNexusOperationExecution(
+	ctx context.Context, req *workflowservice.TerminateNexusOperationExecutionRequest, opts ...grpc.CallOption,
+) (*workflowservice.TerminateNexusOperationExecutionResponse, error) {
+	if err := h.encodeOutbound(ctx, req, nil); err != nil {
+		return nil, fmt.Errorf("encode request payloads: %w", err)
+	}
+	response, err := h.WorkflowServiceClient.TerminateNexusOperationExecution(ctx, req, opts...)
+	return decodeResponse(ctx, h, response, err, "terminate")
+}
+
+func decodeResponse[T proto.Message](ctx context.Context, h codecClient, response T, err error, operation string) (T, error) {
+	if err != nil {
+		return response, err
+	}
+	var serializationContext converter.SerializationContext
+	switch message := any(response).(type) {
+	case *workflowservice.DescribeNexusOperationExecutionResponse:
+		if message == nil {
+			return response, nil
+		}
+		info := message.GetInfo()
+		serializationContext = nexusSerializationContext(info.GetEndpoint(), info.GetService(), info.GetOperation())
+	case *workflowservice.PollNexusOperationExecutionResponse:
+		propagated := message.GetPropagatedNexusSerializationContext()
+		serializationContext = nexusSerializationContext(propagated.GetEndpoint(), propagated.GetService(), propagated.GetOperation())
+	}
+	if err := h.decodeInbound(ctx, response, serializationContext); err != nil {
+		return response, fmt.Errorf("decode %s response: %w", operation, err)
+	}
+	return response, nil
+}
 
 // encodeOutbound applies the payload codecs, last codec first, to every payload
 // embedded in an outbound message. It is a no-op for messages that carry none,
@@ -22,7 +110,7 @@ import (
 //
 // serializationContext, when non-nil, is passed to the codecs that accept one.
 // See codecsFor for the payloads it applies to.
-func (h *handler) encodeOutbound(ctx context.Context, message proto.Message, serializationContext converter.SerializationContext) error {
+func (h codecClient) encodeOutbound(ctx context.Context, message proto.Message, serializationContext converter.SerializationContext) error {
 	if len(h.codecs) == 0 {
 		return nil
 	}
@@ -54,7 +142,7 @@ func (h *handler) encodeOutbound(ctx context.Context, message proto.Message, ser
 // Both traversals come from go.temporal.io/api/proxy, which is generated from
 // the protos, so payload and failure fields added upstream are handled without
 // a change here.
-func (h *handler) decodeInbound(ctx context.Context, message proto.Message, serializationContext converter.SerializationContext) error {
+func (h codecClient) decodeInbound(ctx context.Context, message proto.Message, serializationContext converter.SerializationContext) error {
 	if len(h.codecs) == 0 {
 		return nil
 	}
@@ -82,18 +170,6 @@ func (h *handler) decodeInbound(ctx context.Context, message proto.Message, seri
 			return nil
 		},
 	})
-}
-
-// encodeStartRequest applies the payload codecs to an outbound start request,
-// first materializing the null payload that an absent operation input is sent
-// as. The visitor only reaches payloads that are already present.
-func (h *handler) encodeStartRequest(ctx context.Context, request *workflowservice.StartNexusOperationExecutionRequest) error {
-	if request.Input == nil {
-		request.Input = &commonpb.Payload{
-			Metadata: map[string][]byte{converter.MetadataEncoding: []byte(converter.MetadataEncodingNil)},
-		}
-	}
-	return h.encodeOutbound(ctx, request, nexusSerializationContext(request.Endpoint, request.Service, request.Operation))
 }
 
 // nexusSerializationContext returns the serialization context for the payloads
@@ -125,7 +201,7 @@ func withSerializationContext(codecs []converter.PayloadCodec, serializationCont
 // codecsFor picks the codec chain for the payloads being visited. User metadata
 // belongs to the execution rather than to the operation's payloads, so, as in
 // the SDK, it is encoded without serialization context.
-func (h *handler) codecsFor(visit *proxy.VisitPayloadsContext, contextualCodecs []converter.PayloadCodec) []converter.PayloadCodec {
+func (h codecClient) codecsFor(visit *proxy.VisitPayloadsContext, contextualCodecs []converter.PayloadCodec) []converter.PayloadCodec {
 	if _, ok := visit.Parent.(*sdkpb.UserMetadata); ok {
 		return h.codecs
 	}

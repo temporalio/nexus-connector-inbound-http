@@ -6,7 +6,7 @@
 this order, and fix what fails instead of committing around it:
 
 ```bash
-.github/scripts/client-version.sh                # clientVersion must be valid semver
+.github/scripts/client-version.sh                # ClientVersion must be valid semver
 golangci-lint run ./...                          # pinned to v2.13.2 in CI
 test -z "$(gofmt -l .)"                          # formatting; `gofmt -w .` to fix
 go vet ./...
@@ -26,4 +26,4 @@ When `ci.yml` changes, update this list to match.
 Read `CONTRIBUTING.md` for the contribution and release process before doing
 either. Never push a `v*` tag or publish a draft release by hand; the **Prepare
 release** and **Publish release** workflows create the tag and the release. The
-version comes from `clientVersion` in the Go source.
+version comes from `ClientVersion` in the Go source.

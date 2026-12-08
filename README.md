@@ -150,6 +150,13 @@ the worker-only `WorkerHeartbeatInterval`, `SdkName`, and `SdkVersion`.
 reason: they configure a remote data converter. Use
 [`PayloadCodecs`](#payload-codecs) for payload encoding.
 
+### Embedding the HTTP handler
+
+To embed the HTTP routes without the Temporal Go SDK, import the connector's
+[`handler`](handler) package and pass your generated `WorkflowServiceClient`
+to `handler.New`. The caller supplies connection settings, request metadata,
+and any payload codecs.
+
 ## Connector namespace
 
 A Standalone Nexus Operation has no calling Workflow, so Temporal needs a
