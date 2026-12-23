@@ -261,7 +261,12 @@ func validateStartRequest(request *workflowservice.StartNexusOperationExecutionR
 	if request.Namespace != "" {
 		return newStatusErrorf(http.StatusBadRequest, "namespace must not be provided")
 	}
-	// TODO: block links and completion callbacks once the API is updated.
+	if len(request.GetCompletionCallbacks()) != 0 {
+		return newStatusErrorf(http.StatusBadRequest, "completionCallbacks are not supported")
+	}
+	if len(request.GetLinks()) != 0 {
+		return newStatusErrorf(http.StatusBadRequest, "links are not supported")
+	}
 	if request.Endpoint == "" || request.Service == "" || request.Operation == "" {
 		return newStatusErrorf(http.StatusBadRequest, "endpoint, service, and operation are required")
 	}
