@@ -30,6 +30,10 @@ go get github.com/temporalio/nexus-connector-inbound-http
 
 ## Usage
 
+This quickstart binds to loopback for local development only. For a shared
+deployment, require authentication and authorize access to routes and
+operations before mounting the handler. See [Security](#security).
+
 ```go
 package main
 
@@ -45,17 +49,18 @@ import (
 func main() {
 	// ClientOptions is unset, so the Temporal connection is configured from the
 	// TEMPORAL_* environment variables and the temporal.toml profile.
-	handler, err := nexushttp.NewHandler(context.Background(), nexushttp.Options{
+	handler, err := nexushttp.NewHandler(context.TODO(), nexushttp.Options{
 		Logger: slog.Default(),
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer handler.Close()
 
 	// Add application-owned authentication, authorization, rate limiting, and
 	// observability middleware around handler here.
-	log.Fatal(http.ListenAndServe(":8080", handler))
+	err = http.ListenAndServe("127.0.0.1:8080", handler)
+	handler.Close()
+	log.Fatal(err)
 }
 ```
 
@@ -232,6 +237,10 @@ Temporal request IDs from `Request-Id`; omitted values are generated, and body
 `requestId` fields are ignored.
 Cancellation returns `202 Accepted` because it is eventually consistent.
 Termination happens immediately and returns `200 OK`.
+
+After Start returns `201 Created`, use `GET /operations/my-op-1/poll` to wait
+for the latest run. A successful closed poll returns `200 OK` with the
+operation output in `result`.
 
 ### Payload shorthand
 

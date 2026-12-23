@@ -582,6 +582,8 @@ func TestInvalidRequestsAreBadRequests(t *testing.T) {
 	}{
 		{"malformed body", http.MethodPost, "/operations/op", `{"endpoint":`},
 		{"missing endpoint", http.MethodPost, "/operations/op", `{"service":"s","operation":"o"}`},
+		{"unsupported completion callbacks", http.MethodPost, "/operations/op", `{"endpoint":"e","service":"s","operation":"o","completionCallbacks":[{}]}`},
+		{"unsupported links", http.MethodPost, "/operations/op", `{"endpoint":"e","service":"s","operation":"o","links":[{}]}`},
 		{"negative timeout", http.MethodPost, "/operations/op", `{"endpoint":"e","service":"s","operation":"o","scheduleToCloseTimeout":"-5s"}`},
 		{"invalid includeInput", http.MethodGet, "/operations/op?includeInput=maybe", ""},
 		{"invalid longPollToken", http.MethodGet, "/operations/op?longPollToken=not-base64!", ""},
